@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#141020">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="description" content="Pitaya Blade – walki z owocowo-warzywnymi bossami. Wersja testowa w przeglądarce.">
+    <title>Pitaya Blade</title>
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" type="image/png" href="TemplateData/favicon.png">
+    <link rel="apple-touch-icon" href="TemplateData/icon-192.png">
+    <style>
+      /* Strona gry Pitaya Blade (szablon WebGL, Assets/WebGLTemplates/Pitaya). Grafika: Tools/webgl/template_art.py. */
+      :root {
+        --bg: #141020; --ink: #f4efe6; --soft: #a79fb8; --pink: #ff5ea1; --pink-dark: #8c2457; --gold: #f5cf59;
+        --track: rgba(255, 255, 255, .08); --px: 3px;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; touch-action: none;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: var(--ink);
+        -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+      #unity-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block;
+        background: var(--bg); outline: none; touch-action: none; }
+      .pixel { image-rendering: pixelated; image-rendering: crisp-edges; }
+
+      /* ---------- ekran ładowania ---------- */
+      #loader { position: fixed; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center;
+        justify-content: center; gap: clamp(8px, 2.6vh, 22px); padding: 16px;
+        background: radial-gradient(ellipse at 50% 42%, #2a1d3c 0%, var(--bg) 64%);
+        transition: opacity .45s ease; }
+      #loader.done { opacity: 0; pointer-events: none; }
+      #title { display: block; }
+      #runner { position: relative; overflow: hidden; }
+      #run { position: absolute; left: 0; top: 0; height: 100%; animation: run .75s steps(10) infinite; }
+      #ground { height: calc(var(--px) * 2); background: repeating-linear-gradient(90deg, #3a2c4e 0 calc(var(--px) * 6),
+        transparent calc(var(--px) * 6) calc(var(--px) * 10)); animation: ground .4s linear infinite; opacity: .9; }
+      #bar { width: min(64vw, 380px); height: calc(var(--px) * 5); padding: var(--px); background: #0b0812;
+        box-shadow: 0 0 0 var(--px) #3a2c4e; }
+      #fill { height: 100%; width: 2%; background: var(--pink); box-shadow: inset 0 calc(var(--px) * -1) 0 var(--pink-dark);
+        transition: width .25s ease; }
+      #pct { font-size: 14px; color: var(--soft); letter-spacing: .5px; font-variant-numeric: tabular-nums; min-height: 1.2em; }
+      #hint { min-height: 1.3em; max-width: 92vw; font-size: clamp(13px, 2.4vh, 17px); color: var(--ink); text-align: center;
+        transition: opacity .3s ease; }
+      #hint.fade { opacity: 0; }
+      #hint.error { color: #ff9a8c; max-width: 86vw; }
+      #tapfs { display: none; font-size: 13px; color: var(--gold); text-align: center; }
+      #ver { position: fixed; right: 12px; bottom: 8px; font-size: 11px; color: #5e5670; }
+      @keyframes run { to { transform: translateX(-100%); } }
+      @keyframes ground { to { background-position: calc(var(--px) * -10) 0; } }
+
+      /* ---------- obróć telefon (gra jest pozioma) ---------- */
+      #rotate { display: none; position: fixed; inset: 0; z-index: 5; flex-direction: column; align-items: center;
+        justify-content: center; gap: 22px; padding: 24px; text-align: center; background: var(--bg); }
+      #rotate .phone { width: 54px; height: 92px; border: 4px solid var(--ink); border-radius: 10px; position: relative;
+        animation: turn 2.2s ease-in-out infinite; }
+      #rotate .phone::after { content: ""; position: absolute; left: 50%; bottom: 5px; width: 10px; height: 4px;
+        margin-left: -5px; background: var(--ink); border-radius: 2px; }
+      #rotate b { font-size: 20px; color: var(--pink); }
+      #rotate span { font-size: 15px; color: var(--soft); max-width: 300px; }
+      @keyframes turn { 0%, 25% { transform: rotate(0); } 55%, 100% { transform: rotate(-90deg); } }
+      @media (orientation: portrait) and (pointer: coarse) {
+        #rotate { display: flex; }
+      }
+
+      /* ---------- komunikat (np. Wstecz) ---------- */
+      #toast { position: fixed; left: 50%; bottom: 14%; z-index: 6; transform: translate(-50%, 12px); opacity: 0;
+        padding: 10px 18px; border-radius: 6px; background: rgba(11, 8, 18, .92); color: var(--ink); font-size: 15px;
+        box-shadow: 0 0 0 2px #3a2c4e; transition: opacity .25s ease, transform .25s ease; pointer-events: none;
+        white-space: nowrap; }
+      #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+      @media (prefers-reduced-motion: reduce) {
+        #run, #ground, #rotate .phone { animation: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+    <div id="loader">
+      <img id="title" class="pixel" src="TemplateData/title.png" alt="Pitaya Blade">
+      <div>
+        <div id="runner"><img id="run" class="pixel" src="TemplateData/hero_run.png" alt=""></div>
+        <div id="ground"></div>
+      </div>
+      <div id="bar"><div id="fill"></div></div>
+      <div id="pct">0%</div>
+      <div id="hint">Ostrzę miecz…</div>
+      <div id="tapfs">Dotknij ekranu – gra przejdzie na pełny ekran</div>
+      <div id="ver">wersja testowa 0.34.0</div>
+    </div>
+    <div id="rotate">
+      <div class="phone"></div>
+      <b>Obróć telefon poziomo</b>
+      <span id="rotate-sub">Pitaya Blade gra się w poziomie.</span>
+    </div>
+    <div id="toast"></div>
+    <script>
+      (function () {
+        // Znacznik buildu wpisuje PitayaBuilder.BuildWebGL – nowa wersja = nowe adresy plików (pamięć podręczna Pages i telefonu).
+        var STAMP = "20261209091430";
+        var V = "?v=" + STAMP;
+        var canvas = document.getElementById("unity-canvas");
+        var loader = document.getElementById("loader");
+        var fill = document.getElementById("fill");
+        var pct = document.getElementById("pct");
+        var hint = document.getElementById("hint");
+        var tapfs = document.getElementById("tapfs");
+        var toastEl = document.getElementById("toast");
+        var touch = (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) || ("ontouchstart" in window);
+        var root = document.documentElement;
+        var canFullscreen = !!(root.requestFullscreen || root.webkitRequestFullscreen);
+        var loaded = false;
+
+        // ---------- piksele ekranu ładowania w całkowitej skali (ostry pixel art)
+        var title = document.getElementById("title"), runner = document.getElementById("runner"), run = document.getElementById("run");
+        var FRAMES = 10;
+        function layout() {
+          var w = window.innerWidth, h = window.innerHeight;
+          var tk = Math.max(1, Math.floor(Math.min(w * 0.62 / 69, h * 0.14 / 14)));
+          title.style.width = (69 * tk) + "px"; title.style.height = (14 * tk) + "px";
+          if (!run.naturalWidth) return;
+          var fw = run.naturalWidth / FRAMES, fh = run.naturalHeight;
+          var k = Math.max(1, Math.floor(Math.min(h * 0.34 / fh, w * 0.3 / fw)));
+          runner.style.width = (fw * k) + "px"; runner.style.height = (fh * k) + "px";
+          run.style.width = (run.naturalWidth * k) + "px";
+          root.style.setProperty("--px", Math.max(2, Math.round(k * 0.75)) + "px");
+        }
+        run.addEventListener("load", layout);
+        window.addEventListener("resize", layout);
+        layout();
+
+        // ---------- podpowiedzi w trakcie ładowania
+        var hints = touch ? [
+          "Ostrzę miecz…", "Przytrzymaj ATAK – ciosy lecą seriami", "ATAK + dół w powietrzu = pogo: odbijaj się od wrogów i cierni",
+          "Na stojąco joystick w górę / w dół – rozglądanie się", "Każdy pokonany boss daje nową umiejętność",
+          "Po wygranej walce dostajesz ocenę od 1 do 10", "Postęp zapisuje się w tej przeglądarce"
+        ] : [
+          "Ostrzę miecz…", "A / D – ruch, Spacja – skok, J – atak, F – dash", "K – SPEC, H – leczenie, G (trzymaj) – szybowanie",
+          "J + S w powietrzu = pogo: odbijaj się od wrogów i cierni", "Każdy pokonany boss daje nową umiejętność",
+          "Po wygranej walce dostajesz ocenę od 1 do 10", "Postęp zapisuje się w tej przeglądarce"
+        ];
+        var hi = 0;
+        var hintTimer = setInterval(function () {
+          if (hint.classList.contains("error")) return;
+          hint.classList.add("fade");
+          setTimeout(function () { hi = (hi + 1) % hints.length; hint.textContent = hints[hi]; hint.classList.remove("fade"); }, 300);
+        }, 2800);
+
+        if (touch && canFullscreen) {
+          tapfs.style.display = "block";
+          document.getElementById("rotate-sub").textContent = "Albo dotknij ekranu – gra sama przejdzie na pełny ekran w poziomie.";
+        }
+
+        // ---------- komunikat na dole ekranu
+        var toastTimer = 0;
+        function toast(text) {
+          toastEl.textContent = text;
+          toastEl.classList.add("show");
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(function () { toastEl.classList.remove("show"); }, 1800);
+        }
+
+        // ---------- telefon: pełny ekran w poziomie po pierwszym dotknięciu (przeglądarka wymaga gestu)
+        function lockLandscape() {
+          try {
+            if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(function () {});
+          } catch (e) {}
+        }
+        function isFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+        function onGesture() {
+          armBack();
+          keepAwake();
+          if (!touch || !canFullscreen) return;
+          if (isFullscreen()) { lockLandscape(); return; }
+          try {
+            var p = (root.requestFullscreen || root.webkitRequestFullscreen).call(root, { navigationUI: "hide" });
+            if (p && p.then) p.then(function () { lockLandscape(); tapfs.style.display = "none"; }, function () {});
+          } catch (e) {}
+        }
+        document.addEventListener("touchend", onGesture, true);
+        document.addEventListener("click", onGesture, true);
+        canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+        // ---------- ekran nie gaśnie w trakcie gry (jak Screen.sleepTimeout w APK)
+        var wake = null;
+        function keepAwake() {
+          if (wake || !("wakeLock" in navigator) || document.visibilityState !== "visible") return;
+          navigator.wakeLock.request("screen").then(function (l) {
+            wake = l;
+            l.addEventListener("release", function () { wake = null; });
+          }).catch(function () {});
+        }
+        document.addEventListener("visibilitychange", keepAwake);
+
+        // ---------- Wstecz w telefonie: jak w APK zamyka ekwipunek / sklep (Escape), dopiero drugie wciśnięcie wychodzi
+        var backArmed = false, lastBack = 0;
+        function armBack() {
+          if (backArmed) return;
+          backArmed = true;
+          try { history.pushState({ pitaya: 1 }, ""); } catch (e) {}
+        }
+        function sendEscape() {
+          ["keydown", "keyup"].forEach(function (type, i) {
+            setTimeout(function () {
+              var ev = new KeyboardEvent(type, { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true });
+              canvas.dispatchEvent(ev);
+            }, i * 60);
+          });
+        }
+        window.addEventListener("popstate", function () {
+          if (!backArmed) return;
+          var now = Date.now();
+          if (now - lastBack < 2000) { backArmed = false; history.back(); return; }
+          lastBack = now;
+          backArmed = false;
+          armBack();
+          if (loaded) sendEscape();
+          toast("Wstecz jeszcze raz – wyjście z gry");
+        });
+
+        // ---------- Unity
+        // rozdzielczość: gra jest rysowana pod 1080 pikseli wysokości (3 × piksel gry) – telefony 1440p nie muszą liczyć więcej
+        var dpr = window.devicePixelRatio || 1;
+        var shortSide = Math.min(screen.width || 0, screen.height || 0) || Math.min(window.innerWidth, window.innerHeight);
+        var config = {
+          arguments: [],
+          dataUrl: "Build/WebGL.data.unityweb" + V,
+          frameworkUrl: "Build/WebGL.framework.js.unityweb" + V,
+          codeUrl: "Build/WebGL.wasm.unityweb" + V,
+          streamingAssetsUrl: "StreamingAssets",
+          companyName: "miqydev",
+          productName: "Pitaya Blade",
+          productVersion: "0.34.0",
+          // zapis gry (pliki w persistentDataPath) trafia od razu do IndexedDB – bez tego ginąłby po odświeżeniu strony
+          autoSyncPersistentDataPath: true,
+          devicePixelRatio: Math.min(dpr, Math.max(1, 1080 / shortSide)),
+          showBanner: function (msg, type) { if (type === "error") showError(msg); else console.warn(msg); }
+        };
+
+        function showError(message) {
+          clearInterval(hintTimer);
+          loader.classList.remove("done");
+          hint.classList.remove("fade");
+          hint.classList.add("error");
+          hint.textContent = "Nie udało się uruchomić gry. Odśwież stronę. (" + message + ")";
+        }
+
+        if (!document.createElement("canvas").getContext("webgl2")) {
+          showError("ta przeglądarka nie obsługuje WebGL 2 – spróbuj w Chrome");
+          return;
+        }
+
+        var script = document.createElement("script");
+        script.src = "Build/WebGL.loader.js" + V;
+        script.onerror = function () { showError("brak pliku gry – może trwa wgrywanie nowej wersji"); };
+        script.onload = function () {
+          createUnityInstance(canvas, config, function (progress) {
+            var p = Math.max(2, Math.round(progress * 100));
+            fill.style.width = p + "%";
+            pct.textContent = p >= 100 ? "Prawie gotowe…" : p + "%";
+          }).then(function () {
+            loaded = true;
+            fill.style.width = "100%";
+            clearInterval(hintTimer);
+            loader.classList.add("done");
+            setTimeout(function () { loader.remove(); canvas.focus(); }, 500);
+          }).catch(showError);
+        };
+        document.body.appendChild(script);
+      })();
+    </script>
+  </body>
+</html>
